@@ -3,5 +3,6 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="../SemanticaTest/SemanticaTest.vcxproj" Id="f4baff37-4dd0-4ffc-9d9c-c53cca133bbb" />
   <Project Path="Semantica.vcxproj" Id="84cbdccd-ad7f-4ed9-a23e-5c5e664e8969" />
 </Solution>

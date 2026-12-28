@@ -302,17 +302,26 @@ evolResult evolveLexicon(
 			}
 		}
 
-		for (auto [pairKey, relation] : rules.bucketShifts) {
+		for (const auto& [pairKey, relation] : rules.bucketShifts) {
+			std::string linkedBucket;
 			if (pairKey.first == word.bucket) {
-				const std::string& linkedBucket = pairKey.second;
-				for (const std::string& meaning : bucketToMeanings[linkedBucket]) {
-					if (meaning != word.meaning) {
-						candidates.push_back({ meaning, linkedBucket });
-						weights.push_back(relation.relValue);
-					}
+				linkedBucket = pairKey.second;
+			}
+			else if (pairKey.second == word.bucket) {
+				linkedBucket = pairKey.first;
+			}
+			else {
+				continue;
+			}
+
+			for (const std::string& meaning : bucketToMeanings[linkedBucket]) {
+				if (meaning != word.meaning) {
+					candidates.push_back({ meaning, linkedBucket });
+					weights.push_back(relation.relValue);
 				}
 			}
 		}
+
 
 		if (candidates.empty()) {
 			continue;
