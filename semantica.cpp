@@ -439,11 +439,33 @@ evolResult evolveLexicon(
 			size_t occupantIdx = meaningOwner[chosen.meaning];
 			bool retainsOld = (probRoll(rng) < config.retentionRate);
 
-			if (!retainsOld) {
+			if (retainsOld) {
+				result.logEntries.push_back(
+					"POLYSEMY (SPLIT): /" + word.ipa +
+					"/ extended to '" + chosen.meaning +
+					"' via " + driftType +
+					" while keeping '" + word.meaning + "'");
+
+				wordEntry splitEntry{ word.ipa, chosen.meaning, chosen.bucket };
+				result.evolvedLexicon.push_back(splitEntry);
+				continue;
+			}
+			else {
+				const std::string& victimBucket = result.evolvedLexicon[occupantIdx].bucket;
 				std::vector<candidate> altCandidates;
-				for (const candidate& c : candidates) {
-					if (c.meaning != chosen.meaning) {
-						altCandidates.push_back(c);
+
+				for (const std::string& m : bucketToMeanings[victimBucket]) {
+					if (m != chosen.meaning) {
+						altCandidates.push_back({ m, victimBucket });
+					}
+				}
+				for (const auto& [otherBucket, profile] : rules.bucketProfiles) {
+					if (otherBucket != victimBucket && getRelatedness(victimBucket, otherBucket, rules) > 0.0) {
+						for (const std::string& m : bucketToMeanings[otherBucket]) {
+							if (m != chosen.meaning) {
+								altCandidates.push_back({ m, otherBucket });
+							}
+						}
 					}
 				}
 
@@ -467,25 +489,17 @@ evolResult evolveLexicon(
 						"' -> '" + newHome.meaning + "'");
 				}
 			}
-			else {
-				result.logEntries.push_back(
-					"POLYSEMY (SPLIT): /" + word.ipa +
-					"/ extended to '" + chosen.meaning +
-					"' via " + driftType +
-					" while keeping '" + word.meaning + "'");
-			}
 		}
 
-		std::string oldMeaning = word.meaning;
+		std::string oldMeaning = result.evolvedLexicon[idx].meaning;
 		meaningOwner.erase(oldMeaning);
-		word.meaning = chosen.meaning;
-		word.bucket = chosen.bucket;
+		result.evolvedLexicon[idx].meaning = chosen.meaning;
+		result.evolvedLexicon[idx].bucket = chosen.bucket;
 		meaningOwner[chosen.meaning] = idx;
 		result.logEntries.push_back(
 			"DRIFT (" + driftType + "): /" +
-			word.ipa + "/: '" + oldMeaning +
+			result.evolvedLexicon[idx].ipa + "/: '" + oldMeaning +
 			"' -> '" + chosen.meaning + "'");
-	}
 
 	return result;
 }
