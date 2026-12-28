@@ -92,26 +92,26 @@ namespace {
 			rules.bucketProfiles.contains(newBucket)) {
 			const auto& profA = rules.bucketProfiles.at(oldBucket);
 			const auto& profB = rules.bucketProfiles.at(newBucket);
-			
+
 			// Check if user-def custom pattern for (profA.superDomain -> profB.superDomain)
 			std::pair<std::string, std::string> forwardDom = { profA.superDomain, profB.superDomain };
 			if (rules.domainPatterns.contains(forwardDom)) {
 				return rules.domainPatterns.at(forwardDom);
 			}
-			
+
 			// Check user-def pattern in reverse
 			std::pair<std::string, std::string> reverseDom = { profB.superDomain, profA.superDomain };
 			if (rules.domainPatterns.contains(reverseDom)) {
-				return "inverse " + rules.domainPatterns.at(reverseDom);	
+				return "inverse " + rules.domainPatterns.at(reverseDom);
 			}
 
 			// Check wildcard patterns(Animals -> "*")
-			std::pair<std::string, std::string> wildTo = { profA.superDomain, "*"};
+			std::pair<std::string, std::string> wildTo = { profA.superDomain, "*" };
 			if (rules.domainPatterns.contains(wildTo)) {
 				return rules.domainPatterns.at(wildTo);
 			}
 
-			std::pair<std::string, std::string> wildFrom = { "*", profB.superDomain};
+			std::pair<std::string, std::string> wildFrom = { "*", profB.superDomain };
 			if (rules.domainPatterns.contains(wildFrom)) {
 				return rules.domainPatterns.at(wildFrom);
 			}
@@ -139,7 +139,7 @@ namespace {
 			if (!sharedTags.empty()) {
 				return profA.superDomain + " -> " + profB.superDomain + " shift (via " + joinedTags + ")";
 			}
-		}	
+		}
 
 		// Fallback trigger checks
 		if (containsAny(newMeaning, rules.pejorativeWords) && !containsAny(oldMeaning, rules.pejorativeWords)) {
@@ -354,7 +354,7 @@ evolResult evolveLexicon(
 	const std::vector<wordEntry>& baseLexicon,
 	const typologyRules& rules,
 	const evolConfig& config) {
-	
+
 	evolResult result;
 	result.evolvedLexicon = baseLexicon;
 
@@ -437,78 +437,87 @@ evolResult evolveLexicon(
 
 		if (meaningOwner.contains(chosen.meaning)) {
 			size_t occupantIdx = meaningOwner[chosen.meaning];
-			bool retainsOld = (probRoll(rng) < config.retentionRate);
 
-			if (retainsOld) {
-				result.logEntries.push_back(
-					"POLYSEMY (SPLIT): /" + word.ipa +
-					"/ extended to '" + chosen.meaning +
-					"' via " + driftType +
-					" while keeping '" + word.meaning + "'");
-
-				wordEntry splitEntry{ word.ipa, chosen.meaning, chosen.bucket };
-				result.evolvedLexicon.push_back(splitEntry);
-				meaningOwner[chosen.meaning] = result.evolvedLexicon.size() - 1;
-				continue;
-			}
-			else {
-				const std::string& victimBucket = result.evolvedLexicon[occupantIdx].bucket;
-				std::vector<candidate> altCandidates;
-
-				for (const std::string& m : bucketToMeanings[victimBucket]) {
-					if (m != chosen.meaning) {
-						altCandidates.push_back({ m, victimBucket });
-					}
+			// Count how many words currently express word.meaning
+			int currentSpeakers = 0;
+			for (const auto& entry : result.evolvedLexicon) {
+				if (entry.meaning == word.meaning) {
+					++currentSpeakers;
 				}
-				for (const auto& [otherBucket, profile] : rules.bucketProfiles) {
-					if (otherBucket != victimBucket && getRelatedness(victimBucket, otherBucket, rules) > 0.0) {
-						for (const std::string& m : bucketToMeanings[otherBucket]) {
-							if (m != chosen.meaning) {
-								altCandidates.push_back({ m, otherBucket });
+			}
+				// Never abandon a meaning if this word is the only expression
+				bool retainsOld = (currentSpeakers <= 1) || (probRoll(rng) < config.retentionRate);
+
+				if (retainsOld) {
+					result.logEntries.push_back(
+						"POLYSEMY (SPLIT): /" + word.ipa +
+						"/ extended to '" + chosen.meaning +
+						"' via " + driftType +
+						" while keeping '" + word.meaning + "'");
+
+					wordEntry splitEntry{ word.ipa, chosen.meaning, chosen.bucket };
+					result.evolvedLexicon.push_back(splitEntry);
+					meaningOwner[chosen.meaning] = result.evolvedLexicon.size() - 1;
+					continue;
+				}
+				else {
+					const std::string& victimBucket = result.evolvedLexicon[occupantIdx].bucket;
+					std::vector<candidate> altCandidates;
+
+					for (const std::string& m : bucketToMeanings[victimBucket]) {
+						if (m != chosen.meaning) {
+							altCandidates.push_back({ m, victimBucket });
+						}
+					}
+					for (const auto& [otherBucket, profile] : rules.bucketProfiles) {
+						if (otherBucket != victimBucket && getRelatedness(victimBucket, otherBucket, rules) > 0.0) {
+							for (const std::string& m : bucketToMeanings[otherBucket]) {
+								if (m != chosen.meaning) {
+									altCandidates.push_back({ m, otherBucket });
+								}
 							}
 						}
 					}
-				}
 
-				if (!altCandidates.empty()) {
-					std::uniform_int_distribution<size_t> altPick(0, altCandidates.size() - 1);
-					const candidate& newHome = altCandidates[altPick(rng)];
-					std::string pushType = classifyDrift(
-						chosen.meaning,
-						newHome.meaning,
-						chosen.bucket,
-						newHome.bucket,
-						rules);
+					if (!altCandidates.empty()) {
+						std::uniform_int_distribution<size_t> altPick(0, altCandidates.size() - 1);
+						const candidate& newHome = altCandidates[altPick(rng)];
+						std::string pushType = classifyDrift(
+							chosen.meaning,
+							newHome.meaning,
+							chosen.bucket,
+							newHome.bucket,
+							rules);
 
-					result.evolvedLexicon[occupantIdx].meaning = newHome.meaning;
-					result.evolvedLexicon[occupantIdx].bucket = newHome.bucket;
-					meaningOwner[newHome.meaning] = occupantIdx;
-					result.logEntries.push_back(
-						"PUSH (" + pushType + "): /" +
-						result.evolvedLexicon[occupantIdx].ipa +
-						"/ kicked out of '" + chosen.meaning +
-						"' -> '" + newHome.meaning + "'");
+						result.evolvedLexicon[occupantIdx].meaning = newHome.meaning;
+						result.evolvedLexicon[occupantIdx].bucket = newHome.bucket;
+						meaningOwner[newHome.meaning] = occupantIdx;
+						result.logEntries.push_back(
+							"PUSH (" + pushType + "): /" +
+							result.evolvedLexicon[occupantIdx].ipa +
+							"/ kicked out of '" + chosen.meaning +
+							"' -> '" + newHome.meaning + "'");
+					}
 				}
 			}
-		}
 
-		std::string oldMeaning = result.evolvedLexicon[idx].meaning;
-		meaningOwner.erase(oldMeaning);
-		result.evolvedLexicon[idx].meaning = chosen.meaning;
-		result.evolvedLexicon[idx].bucket = chosen.bucket;
-		meaningOwner[chosen.meaning] = idx;
-		result.logEntries.push_back(
-			"DRIFT (" + driftType + "): /" +
-			result.evolvedLexicon[idx].ipa + "/: '" + oldMeaning +
-			"' -> '" + chosen.meaning + "'");
-	}
-	return result;
+			std::string oldMeaning = result.evolvedLexicon[idx].meaning;
+			meaningOwner.erase(oldMeaning);
+			result.evolvedLexicon[idx].meaning = chosen.meaning;
+			result.evolvedLexicon[idx].bucket = chosen.bucket;
+			meaningOwner[chosen.meaning] = idx;
+			result.logEntries.push_back(
+				"DRIFT (" + driftType + "): /" +
+				result.evolvedLexicon[idx].ipa + "/: '" + oldMeaning +
+				"' -> '" + chosen.meaning + "'");
+		}
+		return result;
 }
 
 void exportLogTXT(
 	const std::string& filePath,
 	const std::vector<std::string>& logEntries) {
-	
+
 	std::ofstream file(filePath);
 	if (!file.is_open()) {
 		return;
@@ -548,5 +557,4 @@ void exportLexiconCSV(
 
 		file << "\"" << meaning << "\",\"" << joinedIPAs << "\",\"" << meaningToBucket[meaning] << "\"\n";
 	}
-
 }
