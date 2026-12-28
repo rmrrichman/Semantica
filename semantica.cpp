@@ -397,7 +397,7 @@ evolResult evolveLexicon(
 		for (const std::string& meaning : bucketToMeanings[word.bucket]) {
 			if (meaning != word.meaning) {
 				candidates.push_back({ meaning, word.bucket });
-				weights.push_back(1.0);
+				weights.push_back(8.0);
 			}
 		}
 
@@ -448,6 +448,7 @@ evolResult evolveLexicon(
 
 				wordEntry splitEntry{ word.ipa, chosen.meaning, chosen.bucket };
 				result.evolvedLexicon.push_back(splitEntry);
+				meaningOwner[chosen.meaning] = result.evolvedLexicon.size() - 1;
 				continue;
 			}
 			else {
