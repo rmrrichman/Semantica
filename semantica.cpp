@@ -43,6 +43,38 @@ namespace {
 		return false;
 	}
 
+	double getRelatedness(
+		const std::string& bucketA,
+		const std::string& bucketB,
+		const typologyRules& rules) {
+		if (!rules.bucketProfiles.contains(bucketA) ||
+			!rules.bucketProfiles.contains(bucketB)) {
+			return 0.0;
+		}
+
+		const auto& profA = rules.bucketProfiles.at(bucketA);
+		const auto& profB = rules.bucketProfiles.at(bucketB);
+
+		int sharedCount = 0;
+		for (const auto& tags : profA.tags) {
+			if (profB.tags.contains(tags)) {
+				++sharedCount;
+			};
+		}
+
+		auto score = sharedCount * 2.0;
+
+		if (profA.superDomain == profB.superDomain) {
+			score = score + 2.0;
+		}
+
+		if (score > 10.0) {
+			score = 10.0;
+		}
+
+		return score;
+	};
+
 	std::string classifyDrift(
 		const std::string& oldMeaning,
 		const std::string& newMeaning,
@@ -56,15 +88,58 @@ namespace {
 			return "metonymic shift within " + oldBucket;
 		}
 
-		std::pair<std::string, std::string> forwardPair = { oldBucket, newBucket };
-		if (rules.bucketShifts.contains(forwardPair)) {
-			return rules.bucketShifts.at(forwardPair).description;
-		}
+		if (rules.bucketProfiles.contains(oldBucket) &&
+			rules.bucketProfiles.contains(newBucket)) {
+			const auto& profA = rules.bucketProfiles.at(oldBucket);
+			const auto& profB = rules.bucketProfiles.at(newBucket);
+			
+			// Check if user-def custom pattern for (profA.superDomain -> profB.superDomain)
+			std::pair<std::string, std::string> forwardDom = { profA.superDomain, profB.superDomain };
+			if (rules.domainPatterns.contains(forwardDom)) {
+				return rules.domainPatterns.at(forwardDom);
+			}
+			
+			// Check user-def pattern in reverse
+			std::pair<std::string, std::string> reverseDom = { profB.superDomain, profA.superDomain };
+			if (rules.domainPatterns.contains(reverseDom)) {
+				return "inverse " + rules.domainPatterns.at(reverseDom);	
+			}
 
-		std::pair<std::string, std::string> reversePair = { newBucket, oldBucket };
-		if (rules.bucketShifts.contains(reversePair)) {
-			return "inverse " + rules.bucketShifts.at(reversePair).description;
-		}
+			// Check wildcard patterns(Animals -> "*")
+			std::pair<std::string, std::string> wildTo = { profA.superDomain, "*"};
+			if (rules.domainPatterns.contains(wildTo)) {
+				return rules.domainPatterns.at(wildTo);
+			}
+
+			std::pair<std::string, std::string> wildFrom = { "*", profB.superDomain};
+			if (rules.domainPatterns.contains(wildFrom)) {
+				return rules.domainPatterns.at(wildFrom);
+			}
+
+			// Automatic fallback for all user-def domains
+			if (profA.superDomain == profB.superDomain) {
+				return "domain contiguity (" + profA.superDomain + ")";
+			}
+
+			std::vector<std::string> sharedTags;
+			for (const auto& tag : profA.tags) {
+				if (profB.tags.contains(tag)) {
+					sharedTags.push_back(tag);
+				}
+			}
+
+			std::string joinedTags;
+			for (size_t i = 0; i < sharedTags.size(); ++i) {
+				if (i > 0) {
+					joinedTags += ", ";
+				}
+				joinedTags += sharedTags[i];
+			}
+
+			if (!sharedTags.empty()) {
+				return profA.superDomain + " -> " + profB.superDomain + " shift (via " + joinedTags + ")";
+			}
+		}	
 
 		// Fallback trigger checks
 		if (containsAny(newMeaning, rules.pejorativeWords) && !containsAny(oldMeaning, rules.pejorativeWords)) {
@@ -131,14 +206,6 @@ std::vector<wordEntry> loadLexiconCSV(
 	return entries;
 }
 
-void typologyRules::addBucketShifts(
-	const std::string& fromBucket,
-	const std::string& toBucket,
-	const std::string& description,
-	const double relValue) {
-	bucketShifts[{fromBucket, toBucket}] = { description, relValue };
-}
-
 void typologyRules::addPejoratives(
 	std::initializer_list<std::string> words
 ) {
@@ -189,67 +256,97 @@ std::set<std::string> loadWordListTXT(const std::string& filePath) {
 	return words;
 }
 
-std::map<std::pair<std::string, std::string>, bucketRelation> loadBucketShiftsCSV(
+std::map<std::string, bucketProfile> loadBucketProfilesCSV(
 	const std::string& filePath,
 	bool hasHeader) {
-	std::map<std::pair<std::string, std::string>, bucketRelation> shifts;
+	std::map<std::string, bucketProfile> profiles;
 
 	std::ifstream file(filePath);
 	if (!file.is_open()) {
-		return shifts;
+		return profiles;
 	}
 
 	std::string line;
 	if (hasHeader) {
-		std::getline(file, line); // discard header
+		std::getline(file, line);
 	}
 
 	while (std::getline(file, line)) {
-		if (!line.empty() &&
-			line.back() == '\r') {
+		if (!line.empty() && line.back() == '\r') {
 			line.pop_back();
 		}
 
 		std::vector<std::string> cols = splitLine(line, ',');
-
-		if (cols.size() < 4) {
+		if (cols.size() < 3 || cols[0].empty() || cols[1].empty()) {
 			continue;
 		}
 
-		if (cols[0].empty()
-			|| cols[1].empty()
-			|| cols[2].empty()
-			|| cols[3].empty()) {
-			continue;
+		bucketProfile prof;
+		prof.superDomain = cols[1];
+
+		std::vector<std::string> rawTags = splitLine(cols[2], '|');
+		for (const auto& tag : rawTags) {
+			if (!tag.empty()) {
+				prof.tags.insert(tag);
+			}
 		}
 
-		double relVal = 0.0;
-		try {
-			relVal = std::stod(cols[3]);
-		}
-		catch (const std::exception&) {
-			continue;
-		}			
-		shifts[{cols[0], cols[1]}] = { cols[2], relVal };
+		profiles[cols[0]] = prof;
 	}
 
-	return shifts;
+	return profiles;
+}
+
+std::map<std::pair<std::string, std::string>, std::string> loadDomainPatternsCSV(
+	const std::string& filePath,
+	bool hasHeader) {
+	std::map<std::pair<std::string, std::string>, std::string> patterns;
+	if (filePath.empty()) {
+		return patterns;
+	}
+
+	std::ifstream file(filePath);
+	if (!file.is_open()) {
+		return patterns;
+	}
+
+	std::string line;
+	if (hasHeader) {
+		std::getline(file, line);
+	}
+
+	while (std::getline(file, line)) {
+		if (!line.empty() && line.back() == '\r') {
+			line.pop_back();
+		}
+
+		std::vector<std::string> cols = splitLine(line, ',');
+		if (cols.size() < 3 || cols[0].empty() || cols[1].empty() || cols[2].empty()) {
+			continue;
+		}
+
+		patterns[{ cols[0], cols[1] }] = cols[2];
+	}
+
+	return patterns;
 }
 
 typologyRules loadTypology(
-	const std::string& bucketShiftsCSVPath,
+	const std::string& bucketProfilesCSVPath,
+	const std::string& domainPatternsCSVPath,
 	const std::string& pejorativeTXTPath,
 	const std::string& ameliorativeTXTPath,
 	const std::string& abstractTXTPath) {
-	
+
 	typologyRules rules;
-	rules.bucketShifts = loadBucketShiftsCSV(bucketShiftsCSVPath);
+	rules.bucketProfiles = loadBucketProfilesCSV(bucketProfilesCSVPath);
+	rules.domainPatterns = loadDomainPatternsCSV(domainPatternsCSVPath);
 	rules.pejorativeWords = loadWordListTXT(pejorativeTXTPath);
 	rules.ameliorativeWords = loadWordListTXT(ameliorativeTXTPath);
 	rules.abstractWords = loadWordListTXT(abstractTXTPath);
 
 	return rules;
-};
+}
 
 evolResult evolveLexicon(
 	const std::vector<wordEntry>& baseLexicon,
@@ -302,26 +399,23 @@ evolResult evolveLexicon(
 			}
 		}
 
-		for (const auto& [pairKey, relation] : rules.bucketShifts) {
-			std::string linkedBucket;
-			if (pairKey.first == word.bucket) {
-				linkedBucket = pairKey.second;
-			}
-			else if (pairKey.second == word.bucket) {
-				linkedBucket = pairKey.first;
-			}
-			else {
+		for (const auto& [otherBucket, profile] : rules.bucketProfiles) {
+			if (otherBucket == word.bucket) {
 				continue;
 			}
 
-			for (const std::string& meaning : bucketToMeanings[linkedBucket]) {
+			double relScore = getRelatedness(word.bucket, otherBucket, rules);
+			if (relScore <= 0.0) {
+				continue;
+			}
+
+			for (const std::string& meaning : bucketToMeanings[otherBucket]) {
 				if (meaning != word.meaning) {
-					candidates.push_back({ meaning, linkedBucket });
-					weights.push_back(relation.relValue);
+					candidates.push_back({ meaning, otherBucket });
+					weights.push_back(relScore);
 				}
 			}
 		}
-
 
 		if (candidates.empty()) {
 			continue;

@@ -30,22 +30,17 @@ struct evolResult {
 	std::vector<std::string> logEntries;
 };
 
-struct bucketRelation {
-	std::string description;
-	double relValue = 0.0;
+struct bucketProfile {
+	std::string superDomain;
+	std::set<std::string> tags;
 };
 
 struct typologyRules {
-	std::map<std::pair<std::string, std::string>, bucketRelation> bucketShifts;
+	std::map<std::string, bucketProfile> bucketProfiles;
 	std::set<std::string> pejorativeWords;
 	std::set<std::string> ameliorativeWords;
 	std::set<std::string> abstractWords;
-
-	void addBucketShifts(
-		const std::string& fromBucket,
-		const std::string& toBucket,
-		const std::string& description,
-		const double relValue);
+	std::map<std::pair<std::string, std::string>, std::string> domainPatterns;
 
 	void addPejoratives(std::initializer_list<std::string> words);
 
@@ -53,6 +48,10 @@ struct typologyRules {
 
 	void addAbstractWords(std::initializer_list<std::string> words);
 };
+
+std::map<std::string, bucketProfile> loadBucketProfilesCSV(
+	const std::string& filePath,
+	bool hasHeader = true);
 
 std::vector<wordEntry> loadLexiconCSV(
 	const std::string& filePath,
@@ -63,12 +62,13 @@ std::vector<wordEntry> loadLexiconCSV(
 
 std::set<std::string> loadWordListTXT(const std::string& filePath);
 
-std::map<std::pair<std::string, std::string>, bucketRelation> loadBucketShiftsCSV(
+std::map<std::pair<std::string, std::string>, std::string> loadDomainPatternsCSV(
 	const std::string& filePath,
 	bool hasHeader = true);
 
 typologyRules loadTypology(
-	const std::string& bucketShiftsCSVPath,
+	const std::string& bucketProfilesCSVPath,
+	const std::string& domainPatternsCSVPath = "",
 	const std::string& pejorativeTXTPath = "",
 	const std::string& ameliorativeTXTPath = "",
 	const std::string& abstractTXTPath = "");
