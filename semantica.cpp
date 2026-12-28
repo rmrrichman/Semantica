@@ -210,13 +210,7 @@ std::map<std::pair<std::string, std::string>, bucketRelation> loadBucketShiftsCS
 			line.pop_back();
 		}
 
-		std::vector<std::string> cols;
-		std::stringstream ss(line);
-		std::string cell;
-
-		while (std::getline(ss, cell, ',')) {
-			cols.push_back(cell);
-		}
+		std::vector<std::string> cols = splitLine(line, ',');
 
 		if (cols.size() < 4) {
 			continue;
