@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <numeric>
 #include <exception>
+#include <iostream>
 
 struct wordEntry {
 	std::string ipa;

@@ -168,8 +168,10 @@ std::vector<wordEntry> loadLexiconCSV(
 
 	std::ifstream file(filePath);
 	if (!file.is_open()) {
+		std::cout << "DEBUG: Could not open file '" << filePath << "'\n";
 		return entries;
 	}
+	std::cout << "DEBUG: Opened '" << filePath << "' successfully!\n";
 
 	std::string line;
 	if (hasHeader) {
