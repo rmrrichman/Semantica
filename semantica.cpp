@@ -500,7 +500,7 @@ evolResult evolveLexicon(
 			"DRIFT (" + driftType + "): /" +
 			result.evolvedLexicon[idx].ipa + "/: '" + oldMeaning +
 			"' -> '" + chosen.meaning + "'");
-
+	}
 	return result;
 }
 
