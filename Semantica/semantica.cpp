@@ -378,9 +378,7 @@ evolResult evolveLexicon(
 		}
 	}
 
-
 	std::vector<size_t> indices(result.evolvedLexicon.size());
-
 	std::iota(indices.begin(), indices.end(), 0);
 	std::shuffle(indices.begin(), indices.end(), rng);
 
@@ -389,30 +387,31 @@ evolResult evolveLexicon(
 			continue;
 		}
 
-		wordEntry& word = result.evolvedLexicon[idx];
-
 		std::vector<candidate> candidates;
 		std::vector<double> weights;
 
-		for (const std::string& meaning : bucketToMeanings[word.bucket]) {
-			if (meaning != word.meaning) {
-				candidates.push_back({ meaning, word.bucket });
+		const std::string& currentBucket = result.evolvedLexicon[idx].bucket;
+		const std::string& currentMeaning = result.evolvedLexicon[idx].meaning;
+
+		for (const std::string& meaning : bucketToMeanings[currentBucket]) {
+			if (meaning != currentMeaning) {
+				candidates.push_back({ meaning, currentBucket });
 				weights.push_back(8.0);
 			}
 		}
 
 		for (const auto& [otherBucket, profile] : rules.bucketProfiles) {
-			if (otherBucket == word.bucket) {
+			if (otherBucket == currentBucket) {
 				continue;
 			}
 
-			double relScore = getRelatedness(word.bucket, otherBucket, rules);
+			double relScore = getRelatedness(currentBucket, otherBucket, rules);
 			if (relScore <= 0.0) {
 				continue;
 			}
 
 			for (const std::string& meaning : bucketToMeanings[otherBucket]) {
-				if (meaning != word.meaning) {
+				if (meaning != currentMeaning) {
 					candidates.push_back({ meaning, otherBucket });
 					weights.push_back(relScore);
 				}
@@ -427,92 +426,120 @@ evolResult evolveLexicon(
 		size_t randomIndex = weightedDist(rng);
 		const candidate& chosen = candidates[randomIndex];
 
+		std::string oldMeaning = result.evolvedLexicon[idx].meaning;
+		std::string oldBucket = result.evolvedLexicon[idx].bucket;
+		std::string wordIPA = result.evolvedLexicon[idx].ipa;
+
 		std::string driftType = classifyDrift(
-			word.meaning,
+			oldMeaning,
 			chosen.meaning,
-			word.bucket,
+			oldBucket,
 			chosen.bucket,
 			rules
 		);
 
 		if (meaningOwner.contains(chosen.meaning)) {
 			size_t occupantIdx = meaningOwner[chosen.meaning];
+			bool retainsOld = (probRoll(rng) < config.retentionRate);
 
-			// Count how many words currently express word.meaning
-			int currentSpeakers = 0;
-			for (const auto& entry : result.evolvedLexicon) {
-				if (entry.meaning == word.meaning) {
-					++currentSpeakers;
-				}
+			if (retainsOld) {
+				result.logEntries.push_back(
+					"POLYSEMY (SPLIT): /" + wordIPA +
+					"/ extended to '" + chosen.meaning +
+					"' via " + driftType +
+					" while keeping '" + oldMeaning + "'");
+
+				wordEntry splitEntry{ wordIPA, chosen.meaning, chosen.bucket };
+				result.evolvedLexicon.push_back(splitEntry);
+				meaningOwner[chosen.meaning] = result.evolvedLexicon.size() - 1;
+				continue;
 			}
-				// Never abandon a meaning if this word is the only expression
-				bool retainsOld = (currentSpeakers <= 1) || (probRoll(rng) < config.retentionRate);
+			else {
+				const std::string& victimBucket = result.evolvedLexicon[occupantIdx].bucket;
+				std::vector<std::string> altMeanings;
 
-				if (retainsOld) {
+				for (const std::string& m : bucketToMeanings[victimBucket]) {
+					if (m != chosen.meaning) {
+						altMeanings.push_back(m);
+					}
+				}
+
+				if (!altMeanings.empty()) {
+					std::uniform_int_distribution<size_t> altPick(0, altMeanings.size() - 1);
+					const std::string& newHome = altMeanings[altPick(rng)];
+					std::string pushType = classifyDrift(
+						chosen.meaning,
+						newHome,
+						chosen.bucket,
+						victimBucket,
+						rules);
+
+					result.evolvedLexicon[occupantIdx].meaning = newHome;
+					meaningOwner[newHome] = occupantIdx;
 					result.logEntries.push_back(
-						"POLYSEMY (SPLIT): /" + word.ipa +
-						"/ extended to '" + chosen.meaning +
-						"' via " + driftType +
-						" while keeping '" + word.meaning + "'");
-
-					wordEntry splitEntry{ word.ipa, chosen.meaning, chosen.bucket };
-					result.evolvedLexicon.push_back(splitEntry);
-					meaningOwner[chosen.meaning] = result.evolvedLexicon.size() - 1;
-					continue;
+						"PUSH (" + pushType + "): /" +
+						result.evolvedLexicon[occupantIdx].ipa +
+						"/ kicked out of '" + chosen.meaning +
+						"' -> '" + newHome + "'");
 				}
-				else {
-					const std::string& victimBucket = result.evolvedLexicon[occupantIdx].bucket;
-					std::vector<candidate> altCandidates;
+			}
+		}
 
-					for (const std::string& m : bucketToMeanings[victimBucket]) {
-						if (m != chosen.meaning) {
-							altCandidates.push_back({ m, victimBucket });
-						}
-					}
-					for (const auto& [otherBucket, profile] : rules.bucketProfiles) {
-						if (otherBucket != victimBucket && getRelatedness(victimBucket, otherBucket, rules) > 0.0) {
-							for (const std::string& m : bucketToMeanings[otherBucket]) {
-								if (m != chosen.meaning) {
-									altCandidates.push_back({ m, otherBucket });
-								}
-							}
-						}
-					}
+		// Full drift into chosen.meaning
+		meaningOwner.erase(oldMeaning);
+		result.evolvedLexicon[idx].meaning = chosen.meaning;
+		result.evolvedLexicon[idx].bucket = chosen.bucket;
+		meaningOwner[chosen.meaning] = idx;
+		result.logEntries.push_back(
+			"DRIFT (" + driftType + "): /" +
+			wordIPA + "/: '" + oldMeaning +
+			"' -> '" + chosen.meaning + "'");
 
-					if (!altCandidates.empty()) {
-						std::uniform_int_distribution<size_t> altPick(0, altCandidates.size() - 1);
-						const candidate& newHome = altCandidates[altPick(rng)];
-						std::string pushType = classifyDrift(
-							chosen.meaning,
-							newHome.meaning,
-							chosen.bucket,
-							newHome.bucket,
-							rules);
+		// Drag chain: if oldMeaning now has 0 words left, stretch a same-bucket neighbor to cover it
+		int remainingCount = 0;
+		for (const auto& entry : result.evolvedLexicon) {
+			if (entry.meaning == oldMeaning) {
+				++remainingCount;
+			}
+		}
 
-						result.evolvedLexicon[occupantIdx].meaning = newHome.meaning;
-						result.evolvedLexicon[occupantIdx].bucket = newHome.bucket;
-						meaningOwner[newHome.meaning] = occupantIdx;
-						result.logEntries.push_back(
-							"PUSH (" + pushType + "): /" +
-							result.evolvedLexicon[occupantIdx].ipa +
-							"/ kicked out of '" + chosen.meaning +
-							"' -> '" + newHome.meaning + "'");
-					}
+		if (remainingCount == 0) {
+			std::vector<size_t> dragCandidates;
+			for (size_t i = 0; i < result.evolvedLexicon.size(); ++i) {
+				if (i != idx &&
+					result.evolvedLexicon[i].bucket == oldBucket &&
+					result.evolvedLexicon[i].meaning != chosen.meaning) {
+					dragCandidates.push_back(i);
 				}
 			}
 
-			std::string oldMeaning = result.evolvedLexicon[idx].meaning;
-			meaningOwner.erase(oldMeaning);
-			result.evolvedLexicon[idx].meaning = chosen.meaning;
-			result.evolvedLexicon[idx].bucket = chosen.bucket;
-			meaningOwner[chosen.meaning] = idx;
-			result.logEntries.push_back(
-				"DRIFT (" + driftType + "): /" +
-				result.evolvedLexicon[idx].ipa + "/: '" + oldMeaning +
-				"' -> '" + chosen.meaning + "'");
+			if (!dragCandidates.empty()) {
+				std::uniform_int_distribution<size_t> dragPick(0, dragCandidates.size() - 1);
+				size_t fillerIdx = dragCandidates[dragPick(rng)];
+
+				std::string fillerIPA = result.evolvedLexicon[fillerIdx].ipa;
+				std::string fillerMeaning = result.evolvedLexicon[fillerIdx].meaning;
+				std::string dragType = classifyDrift(
+					fillerMeaning,
+					oldMeaning,
+					oldBucket,
+					oldBucket,
+					rules);
+
+				wordEntry dragEntry{ fillerIPA, oldMeaning, oldBucket };
+				result.evolvedLexicon.push_back(dragEntry);
+				meaningOwner[oldMeaning] = result.evolvedLexicon.size() - 1;
+				result.logEntries.push_back(
+					"DRAG (" + dragType + "): /" + fillerIPA +
+					"/ stretched from '" + fillerMeaning +
+					"' to fill empty '" + oldMeaning + "'");
+			}
 		}
-		return result;
+	}
+
+	return result;
 }
+
 
 void exportLogTXT(
 	const std::string& filePath,
