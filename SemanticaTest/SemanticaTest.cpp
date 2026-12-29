@@ -3,7 +3,7 @@
 
 int main() {
 	// Load init lex
-	std::vector<wordEntry> baseLexicon = loadLexiconCSV("d.csv", 0, 1, 2, true);
+	std::vector<wordEntry> baseLexicon = loadLexiconCSV("lexicon.csv", 0, 1, 2, true);
 
 	// Load buckets
 	typologyRules rules = loadTypology(

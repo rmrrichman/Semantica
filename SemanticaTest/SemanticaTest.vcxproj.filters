@@ -21,6 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="buckets.csv" />
-    <None Include="d.csv" />
+    <None Include="lexicon.csv" />
   </ItemGroup>
 </Project>
