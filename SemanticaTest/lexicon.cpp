@@ -3,12 +3,7 @@
 
 int main() {
 	// Load init lex
-	std::vector<wordEntry> baseLexicon = loadLexiconCSV("lexicon.csv", 0, 1, 2, true);
-	// 0 = Meaning Column(the semantic concept)
-	// 1 = IPA Column(the IPA of the word)
-	// 2 = Bucket Column(the semantic category)
-	// true = This is the header, basically if this is true, skip the first row of the lexicon
-	// If false, do not skip the first row
+	std::vector<wordEntry> baseLexicon = loadLexiconCSV("d.csv", 0, 1, 2, true);
 
 	// Load buckets
 	typologyRules rules = loadTypology(
