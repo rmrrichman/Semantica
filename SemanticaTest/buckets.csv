@@ -1,11 +1,11 @@
 Bucket,SuperDomain,Tags
 Head Parts,Body,organic|anatomical|sensory
 Animalia,Living,organic|animate
-Basic Elements,Environment,fluid|sensory
-Nature,Environment,organic
+Basic Elements,Environment,nature|sensory
+Nature,Environment,nature
 Land Features,Environment,geography|land|spatial
-Ocean Features,Environment,geography|water|spatial|fluid
+Ocean Features,Environment,geography|water|spatial
 Metals,Materials,hard|ore
-Construction,Artificial,|spatial|human|functional
+Construction,Artificial,spatial|human|functional
 Home Areas,Artificial,abstract|spatial|human|functional
-Season,Time,temporal|fluid|
+Season,Time,temporal	

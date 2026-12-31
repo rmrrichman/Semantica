@@ -15,12 +15,12 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="SemanticaTest.cpp">
+    <ClCompile Include="lexicon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="buckets.csv" />
-    <None Include="d.csv" />
+    <None Include="lexicon.csv" />
   </ItemGroup>
 </Project>

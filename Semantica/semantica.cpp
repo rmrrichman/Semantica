@@ -158,6 +158,11 @@ namespace {
 	};
 }
 
+/// const std::string& filePath = The location of the CSV lexicon
+/// int meaningColumn = The meaning of the word
+/// int ipaColumn = The IPA of the word
+/// int bucketColumn = The semantic category the word belongs to
+/// bool hasHeader = True means skip the first row, false means do not skip the first row
 std::vector<wordEntry> loadLexiconCSV(
 	const std::string& filePath,
 	int meaningColumn,
